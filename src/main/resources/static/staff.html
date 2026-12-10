@@ -1,0 +1,35 @@
+<!doctype html><html><head><title>Dashboard</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head>
+<body class="bg-light"><div class="container py-3">
+<h4>Receptionist / Manager Dashboard</h4>
+<div class="row g-2 mb-3"><div class="col-md-6"><select id="fac" class="form-select" onchange="loadSvc();refresh()"></select></div>
+<div class="col-6 col-md-2"><input id="counter" type="number" value="1" min="1" class="form-control" title="Counter no."></div>
+<div class="col-6 col-md-4"><button class="btn btn-success w-100" onclick="callNext()">Call Next</button></div></div>
+<div id="info" class="alert alert-info"></div><div id="nots"></div>
+<div class="row"><div class="col-md-6"><h6>Now serving</h6><ul id="serving" class="list-group mb-3"></ul>
+<h6>Waiting (emergency first)</h6><ul id="waiting" class="list-group"></ul></div>
+<div class="col-md-6"><div class="card card-body"><h6>Add walk-in</h6>
+<input id="wn" placeholder="Name" class="form-control mb-2"><input id="wp" placeholder="Phone" class="form-control mb-2">
+<select id="ws" class="form-select mb-2"></select><button class="btn btn-primary" onclick="walkin()">Add to queue</button></div></div></div></div>
+<script>
+const $=i=>document.getElementById(i);const fid=()=>+$('fac').value;
+async function init(){const f=await (await fetch('/api/facilities')).json();
+ $('fac').innerHTML=f.map(x=>'<option value="'+x.id+'" data-s="'+x.sector+'">'+x.name+' ('+x.sector+')</option>').join('');
+ await loadSvc();refresh();setInterval(refresh,5000)}
+async function loadSvc(){const s=$('fac').selectedOptions[0].dataset.s;const a=await (await fetch('/api/services?sector='+s)).json();
+ $('ws').innerHTML=a.map(x=>'<option value="'+x.id+'">'+x.name+'</option>').join('')}
+async function refresh(){const d=await (await fetch('/api/staff/queue?facilityId='+fid())).json();
+ const li=t=>'<li class="list-group-item d-flex justify-content-between"><span><b>'+t.tokenNo+'</b> '+t.name+' ('+(t.phone||'')+')</span>'+
+  (t.emergency?'<span class="badge bg-danger">EMERGENCY</span>':'')+(t.counter?'<span class="badge bg-primary">Counter '+t.counter+'</span>':'')+'</li>';
+ $('serving').innerHTML=d.serving.map(li).join('')||'<li class="list-group-item">-</li>';
+ $('waiting').innerHTML=d.waiting.map(li).join('')||'<li class="list-group-item">Queue empty</li>';
+ $('info').innerHTML='Waiting: <b>'+d.waiting.length+'</b> | Avg service time: <b>'+d.avgMinutes.toFixed(1)+' min</b> | Est. wait for last person: <b>'+Math.round(d.waiting.length*d.avgMinutes)+' min</b>';
+ $('nots').innerHTML=d.notifications.filter(n=>n.target=='STAFF').slice(0,3).map(n=>'<div class="alert alert-warning py-1">🔔 '+n.message+'</div>').join('')}
+async function callNext(){const r=await fetch('/api/staff/call-next?facilityId='+fid()+'&counter='+$('counter').value,{method:'POST'});
+ const j=await r.json();if(j.message)alert(j.message);refresh()}
+async function walkin(){const n=$('ws').selectedOptions[0].text;
+ await fetch('/api/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('wn').value,phone:$('wp').value,facilityId:fid(),serviceId:+$('ws').value,emergency:n=='Emergency'})});
+ $('wn').value=$('wp').value='';refresh()}
+init()
+</script></body></html>
