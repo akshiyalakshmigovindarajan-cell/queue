@@ -1,17 +1,123 @@
-<!doctype html><html><head><title>My Token</title>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head>
-<body class="bg-light"><div class="container py-4 text-center" style="max-width:480px">
-<div class="alert alert-success">Token Generated</div><h1 id="tn" class="display-4 fw-bold"></h1><p id="fn" class="text-muted"></p>
-<div id="al"></div>
-<table class="table table-bordered bg-white"><tr><td>Status</td><td id="st"></td></tr><tr><td>Current Token Serving</td><td id="sv"></td></tr>
-<tr><td>People Ahead</td><td id="ah"></td></tr><tr><td>Estimated Waiting Time</td><td id="es"></td></tr></table>
-<small class="text-muted">Updates every 5 seconds</small></div>
+<!doctype html>
+<html lang="en">
+<head>
+<title>My Token</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#17194a;--teal:#0fa3a3;--violet:#6c4cf1;--coral:#ff6b5a;--sun:#ffc23c;--mist:#f4f2ff}
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink);min-height:100vh;
+  background:linear-gradient(180deg,#17194a 0,#2a2f8f 330px,var(--mist) 330px)}
+.wrap{max-width:500px;margin:0 auto;padding:22px 14px 40px}
+
+/* token ticket */
+.ok{background:rgba(255,255,255,.14);color:#fff;border-radius:999px;display:inline-block;
+  padding:6px 16px;font-weight:600;margin-bottom:14px}
+.ticket{background:#fff;border-radius:24px;text-align:center;padding:26px 18px 22px;position:relative;
+  box-shadow:0 22px 44px -20px rgba(0,0,0,.6);border-top:7px solid var(--sun)}
+.ticket::before,.ticket::after{content:'';position:absolute;bottom:-12px;width:24px;height:24px;border-radius:50%;background:var(--mist)}
+.ticket::before{left:-12px;display:none}
+.ticket small{color:#6b6f9a;font-weight:600}
+#tn{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:2.6rem;margin:4px 0 2px;
+  background:linear-gradient(120deg,var(--violet),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+#fn{color:#6b6f9a;margin:0}
+
+/* alert + details */
+.alert{border:0;border-radius:14px}
+.alert-warning{background:#fff4d6;color:#6b4b00;border-left:6px solid var(--sun)}
+.alert-danger{background:#ffe3df;color:#9c2a1d;border-left:6px solid var(--coral)}
+.table{margin-top:18px;background:#fff;border-radius:18px;overflow:hidden;border-collapse:separate;border-spacing:0;
+  box-shadow:0 14px 30px -18px rgba(23,25,74,.5);text-align:left}
+.table td{padding:13px 16px;border-color:#eceaf8;vertical-align:middle}
+.table td:first-child{color:#6b6f9a;font-weight:600;width:52%;border-left:5px solid var(--teal)}
+.table td:last-child{font-weight:700}
+.table tr:nth-child(2) td:last-child{color:var(--violet);font-size:1.15rem}          /* serving */
+.table tr:nth-child(2) td:first-child{border-left-color:var(--violet)}
+.table tr:nth-child(6) td:first-child,.table tr:nth-child(7) td:first-child{border-left-color:var(--coral)}
+.table tr:nth-child(4) td:first-child{border-left-color:var(--sun)}
+
+/* status text with coloured dot */
+.stat::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--c,#999)}
+.s-WAITING{--c:#e0a100;color:#8a6200}.s-CALLING{--c:var(--violet);color:var(--violet)}
+.s-SERVED{--c:var(--teal);color:#0b7a7a}.s-CANCELLED,.s-NO_SHOW{--c:var(--coral);color:#c2412f}
+
+/* cancel + notifications */
+#cb{border:2px solid var(--coral);color:#c2412f;border-radius:12px;font-weight:600;padding:10px 20px;background:#fff}
+#cb:hover{background:var(--coral);color:#fff}
+#cb:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+h6{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:1.1rem}
+.list-group-item{border:0;border-left:5px solid var(--violet);border-radius:12px!important;margin-bottom:8px;
+  box-shadow:0 8px 18px -12px rgba(23,25,74,.5)}
+.foot{color:#6b6f9a}
+</style>
+</head>
+<body>
+<div class="wrap text-center">
+  <div class="ok">✅ Token Generated</div>
+  <div class="ticket">
+    <small>Your token number</small>
+    <h1 id="tn"></h1>
+    <p id="fn"></p>
+  </div>
+  <div id="al" class="mt-3"></div>
+  <table class="table">
+    <tr><td>Status</td><td id="st"></td></tr>
+    <tr><td>Current Token Serving</td><td id="sv"></td></tr>
+    <tr><td>Appointment Date</td><td id="dt"></td></tr>
+    <tr><td>Your Time Slot</td><td id="sl"></td></tr>
+    <tr><td>Called At</td><td id="ca">-</td></tr>
+    <tr><td>People Ahead</td><td id="ah"></td></tr>
+    <tr><td>Estimated Waiting Time</td><td id="es"></td></tr>
+  </table>
+  <button id="cb" class="btn mb-3 d-none" onclick="cancelTok()">Cancel my token</button>
+  <div class="text-start"><h6>🔔 Notifications</h6><ul id="nl" class="list-group mb-3"></ul></div>
+  <small class="foot">Updates every 5 seconds</small>
+</div>
 <script>
-const $=i=>document.getElementById(i);const id=new URLSearchParams(location.search).get('id');
-async function load(){const s=await (await fetch('/api/tokens/'+id+'/status')).json();
- $('tn').textContent=s.tokenNo;$('fn').textContent=s.facility;$('st').textContent=s.status;$('sv').textContent=s.serving;
- $('ah').textContent=s.peopleAhead;$('es').textContent=s.estimatedMinutes+' min';
- $('al').innerHTML=s.alert?'<div class="alert alert-warning fs-5">🔔 '+s.alert+'</div>':''}
+const $=i=>document.getElementById(i);
+const set=(i,v)=>{const e=$(i);if(e)e.textContent=v};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const id=new URLSearchParams(location.search).get('id');
+const fmt=t=>{if(!t)return 'Immediate (Emergency)';const [h,m]=t.split(':');return (h%12||12)+':'+m+' '+(h>=12?'PM':'AM')};
+let seen=null;
+if(window.Notification&&Notification.permission==='default') Notification.requestPermission();
+function popup(m){try{if(window.Notification&&Notification.permission==='granted') new Notification('Queue Ease',{body:m})}catch(e){}}
+
+async function load(){
+ const r=await fetch('/api/tokens/'+id+'/status');
+ const s=await r.json();
+ if(!r.ok){$('al').innerHTML='<div class="alert alert-danger">'+esc(s.message||'Error')+'</div>';return}
+ set('tn',s.tokenNo); set('fn',s.facility); set('st',s.status); set('sv',s.serving);
+ $('st').className='stat s-'+s.status;
+ set('sl',s.start?fmt(s.start)+' - '+fmt(s.end):fmt(null));
+ set('ca',s.calledAt?new Date(s.calledAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'-');
+ set('ah',s.peopleAhead);
+ set('es',s.future?'-':s.estimatedMinutes+' min');
+ if(s.date){const [y,mo,da]=s.date.split('-');
+  set('dt',new Date(y,mo-1,da).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'})+(s.future?' (Upcoming)':' (Today)'));}
+ $('al').innerHTML=s.alert?'<div class="alert alert-warning fs-5">🔔 '+esc(s.alert)+'</div>':'';
+ $('cb').classList.toggle('d-none',s.status!='WAITING');
+
+ const nt=s.notifications||[];
+ $('nl').innerHTML=nt.map(n=>'<li class="list-group-item text-start"><small class="text-muted">'+new Date(n.createdAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+'</small><br>'+esc(n.message)+'</li>').join('')||'<li class="list-group-item">No notifications yet</li>';
+ const top=nt.length?nt[0].id:0;
+ if(seen===null) seen=top;
+ else{ nt.filter(n=>n.id>seen).reverse().forEach(n=>popup(n.message)); seen=Math.max(seen,top); }
+}
+
+async function cancelTok(){
+ const p=prompt('Enter the phone number used for this token to confirm cancellation');
+ if(!p) return;
+ if(!confirm('Cancel this token? This cannot be undone.')) return;
+ const r=await fetch('/api/tokens/'+id+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:p})});
+ const j=await r.json();
+ if(!r.ok) alert(j.message);
+ load();
+}
 load();setInterval(load,5000);
-</script></body></html>
+</script>
+</body>
+</html>

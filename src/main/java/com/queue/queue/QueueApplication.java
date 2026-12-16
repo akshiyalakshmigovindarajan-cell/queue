@@ -1,13 +1,6 @@
 package com.queue.queue;
-
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-
-@SpringBootApplication
-public class QueueApplication {
-
-	public static void main(String[] args) {
-		SpringApplication.run(QueueApplication.class, args);
-	}
-
-}
+import org.springframework.scheduling.annotation.EnableScheduling;
+@SpringBootApplication @EnableScheduling
+public class QueueApplication { public static void main(String[] a){ SpringApplication.run(QueueApplication.class,a); } }

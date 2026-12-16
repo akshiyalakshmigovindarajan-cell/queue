@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Receptionist Login</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#17194a;--teal:#0fa3a3;--violet:#6c4cf1;--coral:#ff6b5a;--sun:#ffc23c;--accent:var(--teal)}
+body[data-domain="BANKING"]{--accent:var(--violet)}
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink);min-height:100vh;
+  display:flex;align-items:center;justify-content:center;padding:24px 14px;
+  background:
+    radial-gradient(circle at 12% 18%,rgba(255,194,60,.35) 0,transparent 40%),
+    radial-gradient(circle at 88% 82%,rgba(255,107,90,.35) 0,transparent 42%),
+    linear-gradient(135deg,#17194a 0,#2a2f8f 100%)}
+.panel{width:100%;max-width:420px}
+.logo{width:84px;height:84px;border-radius:50%;margin:0 auto -42px;position:relative;z-index:2;
+  display:flex;align-items:center;justify-content:center;font-size:2.4rem;
+  background:var(--sun);border:6px solid #fff;box-shadow:0 10px 24px -8px rgba(0,0,0,.45)}
+.box{background:#fff;border-radius:24px;border-top:7px solid var(--accent);
+  padding:58px 26px 26px;box-shadow:0 26px 50px -20px rgba(0,0,0,.6)}
+h3{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:1.6rem;margin:0 0 4px}
+.sub{color:#6b6f9a;margin-bottom:18px}
+label{font-weight:600;font-size:.9rem;margin-bottom:4px}
+.form-control{border:2px solid #e4e2f6;border-radius:12px;padding:12px 14px}
+.form-control:focus{border-color:var(--accent);box-shadow:0 0 0 .2rem rgba(108,76,241,.15)}
+.go{background:var(--accent);color:#fff;border:0;border-radius:12px;padding:13px;font-weight:600;width:100%}
+.go:hover{filter:brightness(1.08);color:#fff}
+.go:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+#msg{border:0;border-left:6px solid var(--coral);border-radius:12px;background:#ffe3df;color:#9c2a1d;font-weight:500}
+.back{text-align:center;margin-top:18px}
+.back a{color:#fff;text-decoration:none;font-weight:600;border-bottom:2px solid var(--sun)}
+</style>
+</head>
+<body>
+<div class="panel">
+  <div class="logo" id="logo">🔐</div>
+  <div class="box">
+    <h3 id="title" class="text-center">Receptionist Login</h3>
+    <p class="sub text-center">Sign in to manage today's queue.</p>
+    <div id="msg" class="alert alert-danger d-none"></div>
+    <label for="email">Email</label>
+    <input id="email" type="email" class="form-control mb-3" placeholder="Email">
+    <label for="pw">Password</label>
+    <input id="pw" type="password" class="form-control mb-3" placeholder="Password">
+    <button class="go" onclick="login()">Login</button>
+  </div>
+  <p class="back"><a href="index.html">Back to home</a></p>
+</div>
+<script>
+const $=i=>document.getElementById(i);
+const dom=new URLSearchParams(location.search).get('domain');   // HOSPITAL or BANKING
+const names={HOSPITAL:'Hospital',BANKING:'Bank'};
+if(names[dom]){ $('title').textContent=names[dom]+' Receptionist Login'; $('email').placeholder=names[dom]+' receptionist email';
+  document.body.dataset.domain=dom; $('logo').textContent=dom=='HOSPITAL'?'🏥':'🏦'; }
+$('pw').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
+function show(m){$('msg').textContent=m;$('msg').classList.remove('d-none')}
+async function login(){
+ const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value,password:$('pw').value})});
+ const j=await r.json();
+ if(!r.ok){show(j.message);return}
+ if(names[dom]&&j.domain!==dom){show('This is not a '+names[dom]+' receptionist account');return}
+ localStorage.setItem('jwt',j.token);localStorage.setItem('domain',j.domain);
+ location=j.domain=='HOSPITAL'?'hospital-dashboard.html':'bank-dashboard.html';
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Hospital Dashboard</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="dashboard.css" rel="stylesheet">
+</head>
+<body data-domain="HOSPITAL">
+<div class="topbar">
+  <div class="inner">
+    <div>
+      <h1>🏥 Hospital Dashboard</h1>
+      <small>Receptionist queue control</small>
+    </div>
+    <span class="pill" id="today"></span>
+  </div>
+</div>
+<div id="app" class="container py-3"></div>
+<script>document.getElementById('today').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'short',year:'numeric'})</script>
+<script src="dashboard.js"></script>
+</body>
+</html>
