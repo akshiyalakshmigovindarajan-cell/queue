@@ -8,12 +8,11 @@ public class Token {
  public Integer age, counter, tokenNumber;
  public Long facilityId, serviceId;
  public String serviceName;
+ public String cancelReason, cancelType, reissuedAs; public Long reissuedId;
  public boolean emergency;
  public LocalDate tokenDate;
  public LocalTime allottedStartTime, allottedEndTime;
  public LocalDateTime createdAt, calledAt, doneAt;
- public String cancelReason;
- public String cancelType;
  public String cancelledBy;
  public LocalDateTime cancelledAt;
 }

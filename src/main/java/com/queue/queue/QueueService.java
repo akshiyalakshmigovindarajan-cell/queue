@@ -7,11 +7,12 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class QueueService {
- static final int GRACE_MINUTES=15;      // token is cancelled if still waiting this long after its slot ends
- static final int REMINDER_MINUTES=15;   // reminder is sent this long before the slot starts
+ static final int GRACE_MINUTES=15;
+ static final int REMINDER_MINUTES=15;
 
  final DistrictRepo dr; final FacilityRepo fr; final TokenRepo tr; final NotificationRepo nr; final ServiceRepo sr;
- public QueueService(DistrictRepo dr,FacilityRepo fr,TokenRepo tr,NotificationRepo nr,ServiceRepo sr){this.dr=dr;this.fr=fr;this.tr=tr;this.nr=nr;this.sr=sr;}
+ public QueueService(DistrictRepo dr,FacilityRepo fr,TokenRepo tr,NotificationRepo nr,ServiceRepo sr){
+  this.dr=dr;this.fr=fr;this.tr=tr;this.nr=nr;this.sr=sr;}
 
  public District district(String pin){
   int p; try{ p=Integer.parseInt(pin.trim()); }catch(Exception e){ return null; }
@@ -30,10 +31,16 @@ public class QueueService {
   case "New Account Opening"->"ACC"; case "Loan Enquiry"->"LON"; case "Passbook Update"->"PBK";
   default->{ String c=n.replaceAll("[^A-Za-z]","").toUpperCase(); yield c.length()>3?c.substring(0,3):c; } }; }
 
- // save a notification (each type is sent only once per token and target)
  void push(Token t,String target,String type,String msg){
   if(nr.existsByTokenIdAndTypeAndTarget(t.id,type,target)) return;
   nr.save(new Notification(t.id,t.facilityId,target,type,msg));
+ }
+
+ // Position in the queue of the same service and day (1 = first)
+ int position(Token t){
+  return 1+(int)onDate(t.facilityId,t.tokenDate).stream()
+   .filter(x->"WAITING".equals(x.status)&&t.serviceId.equals(x.serviceId)&&!x.id.equals(t.id)
+     &&((x.emergency&&!t.emergency)||(x.emergency==t.emergency&&x.id<t.id))).count();
  }
 
  public synchronized Token book(Token t){
@@ -52,8 +59,10 @@ public class QueueService {
    .filter(x->"WAITING".equals(x.status)||"CALLED".equals(x.status))
    .filter(x->f.sector.equals(x.sector))
    .filter(x->!hosp||nm.equalsIgnoreCase(x.name==null?"":x.name.trim())).toList();
-  mine.stream().filter(x->sv.id.equals(x.serviceId)).findFirst().ifPresent(x->{ throw new RuntimeException(
-   (hosp?"This patient":"This phone number")+" already has an active "+sv.name+" token ("+x.tokenNo+", "+x.branch+"). Please complete it before booking another."); });
+  // Duplicate = same person, same service, same visit date
+  final LocalDate wd=t.tokenDate==null?LocalDate.now():t.tokenDate;
+  mine.stream().filter(x->sv.id.equals(x.serviceId)&&wd.equals(x.tokenDate)).findFirst().ifPresent(x->{ throw new DuplicateTokenException(
+   "You already have Token "+x.tokenNo+" for "+(x.tokenDate.equals(LocalDate.now())?"Today":x.tokenDate.toString())+". Do you want to View it or Cancel it?",x); });
 
   District d=dr.findById(f.districtId).orElseThrow();
   LocalTime open=f.openingTime!=null?f.openingTime:LocalTime.of(9,30);
@@ -80,7 +89,7 @@ public class QueueService {
     LocalDate dd=today.plusDays(i);
     int s=openM;
     if(i==0) s=Math.max(s,nowM);
-    for(Token x:onDate(f.id,dd))      // cancelled slots stay taken, so nobody else's time changes
+    for(Token x:onDate(f.id,dd))
      if(!x.emergency&&sv.id.equals(x.serviceId)&&x.allottedEndTime!=null) s=Math.max(s,mins(x.allottedEndTime));
     boolean moved=true;
     while(moved){ moved=false;
@@ -96,7 +105,7 @@ public class QueueService {
    t.allottedEndTime=t.allottedStartTime.plusMinutes(per);
   }
   t.tokenDate=day;
-  long n=onDate(f.id,day).stream().filter(x->sv.id.equals(x.serviceId)).count()+1;
+  long n=onDate(f.id,day).stream().filter(x->sv.id.equals(x.serviceId)).count()+1;   // cancelled tokens are counted too, so numbers are never reused
   t.tokenNumber=(int)n;
   t.tokenNo=d.code+"-"+(hosp?"HOS":"BNK")+"-"+code(sv.name)+"-"+String.format("%03d",n);
   Token saved=tr.save(t);
@@ -105,7 +114,6 @@ public class QueueService {
   return saved;
  }
 
- // Runs every minute: 15-minute reminders and automatic cancellation of late tokens
  @Scheduled(fixedRate=60000)
  public synchronized void tick(){
   LocalDateTime now=LocalDateTime.now();
@@ -124,50 +132,78 @@ public class QueueService {
   }
  }
 
- // Patient cancels: only a WAITING token, confirmed with the phone number. Other tokens are not changed.
+ // Patient cancels his own token (needs the phone number)
  public synchronized Token cancel(Long id,String phone){
   Token t=tr.findById(id).orElseThrow(()->new RuntimeException("Token not found"));
   if(phone==null||!phone.trim().equals(t.phone)) throw new RuntimeException("Phone number does not match this token");
   if(!"WAITING".equals(t.status)) throw new RuntimeException("Only a waiting token can be cancelled");
-  t.status="CANCELLED"; tr.save(t);
+  t.status="CANCELLED"; t.cancelType="PATIENT"; tr.save(t);
   push(t,"PATIENT","CANCELLED","Your token "+t.tokenNo+" has been cancelled.");
   push(t,"STAFF","CANCELLED","Token "+t.tokenNo+" ("+t.name+") was cancelled by the patient.");
   return t;
+ }
+
+ // FEATURE 1: receptionist cancels and (optionally) re-issues a new token
+ public synchronized Map<String,Object> cancelByReceptionist(Long fid,Long id,String reason,String nextAction){
+  Token t=owned(fid,id);
+  boolean wasCalled="CALLED".equals(t.status);
+  if(!wasCalled&&!"WAITING".equals(t.status)) throw new RuntimeException("Only a waiting or called token can be cancelled");
+  String act=nextAction==null?"PERMANENT":nextAction;
+  if(!List.of("TODAY_AGAIN","TOMORROW","PERMANENT").contains(act)) throw new RuntimeException("Invalid next action");
+  t.status="CANCELLED"; t.cancelReason=reason==null?"":reason; t.cancelType=act; tr.save(t);
+
+  Token n=null; String note=null;
+  if(!act.equals("PERMANENT")){
+   Token c=new Token();
+   c.name=t.name; c.phone=t.phone; c.age=t.age; c.pincode=t.pincode; c.facilityId=t.facilityId; c.serviceId=t.serviceId;
+   c.tokenDate=act.equals("TOMORROW")?LocalDate.now().plusDays(1):LocalDate.now();
+   try{ n=book(c); t.reissuedAs=n.tokenNo; t.reissuedId=n.id; tr.save(t); }
+   catch(RuntimeException e){ n=null; note="A new token could not be created: "+e.getMessage(); }
+  }
+
+  String popup,msg;
+  if(n==null){
+   msg="Your token "+t.tokenNo+" at "+t.branch+" has been cancelled.";
+   popup="Token "+t.tokenNo+" Cancelled."+(note==null?"":" "+note);
+  }else{
+   LocalDate td=n.tokenDate, nw=LocalDate.now();
+   String whenCap=td.equals(nw)?"Today":td.equals(nw.plusDays(1))?"Tomorrow":td.toString();
+   String time=n.allottedStartTime==null?"Immediate":tm(n.allottedStartTime);
+   msg="Your token "+t.tokenNo+" was cancelled. Your NEW token is "+n.tokenNo+" for "+whenCap+" at "+t.branch+". Time: "+time;
+   popup="Old Token "+t.tokenNo+" Cancelled. New Token "+n.tokenNo+" generated for "+whenCap+". New Time: "+time;
+  }
+  push(t,"PATIENT","CANCELLED_BY_STAFF",msg);
+  if(wasCalled) activateNext(fid,t.serviceId);
+
+  Map<String,Object> m=new HashMap<>();
+  m.put("message",popup); m.put("oldToken",t.tokenNo); m.put("newToken",n==null?null:n.tokenNo);
+  return m;
+ }
+
+ // FEATURE 2: patient finds his active tokens by phone (+ optional name) and date
+ public List<Map<String,Object>> search(String phone,String name,LocalDate date){
+  if(phone==null||!phone.trim().matches("\\d{10}")) throw new RuntimeException("Enter a valid 10-digit phone number");
+  final String nm=name==null?"":name.trim().toLowerCase();
+  List<Map<String,Object>> out=new ArrayList<>();
+  for(Token t:tr.findByPhoneAndTokenDateGreaterThanEqual(phone.trim(),date)){
+   if(!t.tokenDate.equals(date)) continue;
+   if(!"WAITING".equals(t.status)&&!"CALLED".equals(t.status)) continue;
+   if(!nm.isEmpty()&&(t.name==null||!t.name.toLowerCase().contains(nm))) continue;
+   Map<String,Object> m=new HashMap<>();
+   m.put("id",t.id); m.put("tokenNo",t.tokenNo); m.put("name",t.name); m.put("branch",t.branch); m.put("serviceName",t.serviceName);
+   m.put("tokenDate",t.tokenDate); m.put("start",t.allottedStartTime); m.put("end",t.allottedEndTime); m.put("status",t.status);
+   m.put("position","CALLED".equals(t.status)?0:position(t));
+   out.add(m);
+  }
+  out.sort(Comparator.comparing(m->(Long)m.get("id")));
+  return out;
  }
 
  public List<Token> waiting(Long fid){
   return today(fid).stream().filter(t->"WAITING".equals(t.status))
    .sorted(Comparator.comparing((Token t)->!t.emergency).thenComparing(t->t.createdAt)).toList();
  }
- // Receptionist cancels: LATE / NO_SHOW + TODAY / TOMORROW / PERMANENT
- public synchronized Token cancelByReceptionist(Long fid, Long id, String reason, String cancelType){
-  Token t = owned(fid, id);
-  boolean wasCalled = "CALLED".equals(t.status);
-  if(!wasCalled && !"WAITING".equals(t.status)) throw new RuntimeException("Only a waiting / called token can be cancelled");
 
-  t.status = "CANCELLED";
-  t.cancelReason = reason; // LATE / NO_SHOW
-  t.cancelType = cancelType; // TODAY / TOMORROW / PERMANENT
-  t.cancelledBy = "RECEPTIONIST";
-  t.cancelledAt = LocalDateTime.now();
-  tr.save(t);
-
-  String reasonText = "NO_SHOW".equals(reason) ? "you did not arrive / failed to come" : "you arrived late";
-  String msg;
-  if("TODAY".equals(cancelType)){
-   msg = "Your token "+t.tokenNo+" was cancelled by receptionist because "+reasonText+". Please check today again - take a new token / contact reception.";
-  } else if("TOMORROW".equals(cancelType)){
-   msg = "Your token "+t.tokenNo+" was cancelled by receptionist because "+reasonText+". Your visit is moved to tomorrow. Please book / take a token for tomorrow.";
-  } else {
-   msg = "Your token "+t.tokenNo+" was permanently cancelled by receptionist because "+reasonText+". Please book a new token if needed.";
-  }
-
-  push(t, "PATIENT", "CANCELLED", msg);
-  push(t, "STAFF", "CANCELLED", "Token "+t.tokenNo+" ("+t.name+") was cancelled by receptionist: "+reason+" - "+cancelType);
-
-  if(wasCalled) activateNext(fid, t.serviceId);
-  return t;
- }
  public double avg(Long fid){
   return today(fid).stream().filter(t->t.calledAt!=null&&t.doneAt!=null)
    .mapToLong(t->Duration.between(t.calledAt,t.doneAt).toSeconds()).average()
@@ -196,6 +232,7 @@ public class QueueService {
   m.put("tokenNo",t.tokenNo); m.put("start",t.allottedStartTime); m.put("end",t.allottedEndTime); m.put("calledAt",t.calledAt);
   m.put("status",t.status); m.put("peopleAhead",ahead); m.put("estimatedMinutes",est); m.put("alert",alert);
   m.put("date",t.tokenDate); m.put("future",future);
+  m.put("reissuedAs",t.reissuedAs); m.put("reissuedId",t.reissuedId);
   m.put("notifications",nr.findTop10ByTokenIdAndTargetOrderByIdDesc(t.id,"PATIENT"));
   m.put("facility",fr.findById(t.facilityId).map(f->f.name).orElse("")+(t.serviceName==null?"":" - "+t.serviceName));
   m.put("serving",onDate(t.facilityId,t.tokenDate).stream().filter(x->x.calledAt!=null&&t.serviceId.equals(x.serviceId))
@@ -228,7 +265,6 @@ public class QueueService {
   return 1;
  }
 
- // Calling a token: tell this patient it is their turn, and tell the next patient they are next
  Token start(Token t){
   t.status="CALLED"; t.counter=counterOf(t); t.calledAt=LocalDateTime.now(); tr.save(t);
   push(t,"PATIENT","CALLED","It's your turn! Please come to Counter "+t.counter+".");
@@ -264,6 +300,4 @@ public class QueueService {
   if(wasCalled) activateNext(fid,t.serviceId);
   return t;
  }
- 
-	}
- 
+}
